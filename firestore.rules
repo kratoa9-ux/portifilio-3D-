@@ -1,0 +1,112 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email in ['snoopd219@gmail.com', 'kratoa9@gmail.com']
+      );
+    }
+
+    // --- ContactInquiry Blueprint Validation ---
+    function isValidInquiryShape(data) {
+      return data.keys().hasAll(['name', 'email', 'service', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'email', 'service', 'message', 'status', 'senderUid', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data['service'] is string && data['service'].size() >= 2 && data['service'].size() <= 100 &&
+        data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
+        data.status in ['new', 'reviewed', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('senderUid' in data) || (
+          data.senderUid is string &&
+          isValidId(data.senderUid)
+        ));
+    }
+
+    function isValidInquiryCreate(data) {
+      return isValidInquiryShape(data) &&
+        data.status == 'new' &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time &&
+        (!('senderUid' in data) || (isVerifiedUser() && data.senderUid == request.auth.uid));
+    }
+
+    function isValidInquiryUpdate(data) {
+      return isValidInquiryShape(data) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        data.name == existing().name &&
+        data.email == existing().email &&
+        data['service'] == existing()['service'] &&
+        data.message == existing().message &&
+        data.createdAt == existing().createdAt &&
+        ((!('senderUid' in data) && !('senderUid' in existing())) ||
+          ('senderUid' in data && 'senderUid' in existing() && data.senderUid == existing().senderUid)) &&
+        data.updatedAt == request.time &&
+        existing().status != 'archived' &&
+        (
+          (existing().status == 'new' && data.status in ['reviewed', 'archived']) ||
+          (existing().status == 'reviewed' && data.status == 'archived')
+        );
+    }
+
+    // Admin allowlist docs (read-only self-check; no client writes)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Contact Inquiries collection
+    match /inquiries/{inquiryId} {
+      // Visitors can submit new inquiries (strictly bounded write-once drop-box);
+      // PII cannot be read back publicly.
+      allow create: if isValidId(inquiryId) && isValidInquiryCreate(incoming());
+
+      // Only verified portfolio admin or the verified authenticated sender can read
+      allow get: if isValidId(inquiryId) && (
+        isAdmin() ||
+        (isVerifiedUser() && 'senderUid' in existing() && existing().senderUid == request.auth.uid)
+      );
+
+      // Secure list query: forces client where() or admin verification without DB reads in list
+      allow list: if isVerifiedUser() && (
+        request.auth.token.email in ['snoopd219@gmail.com', 'kratoa9@gmail.com'] ||
+        ('senderUid' in existing() && existing().senderUid == request.auth.uid)
+      );
+
+      // Only verified admin can triage inquiries (new -> reviewed -> archived)
+      allow update: if isValidId(inquiryId) && isAdmin() && isValidInquiryUpdate(incoming());
+
+      // Only verified admin can delete inquiries
+      allow delete: if isValidId(inquiryId) && isAdmin();
+    }
+  }
+}

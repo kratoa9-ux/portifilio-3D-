@@ -1,0 +1,6 @@
+{
+  "name": "Med Aziz Maghraoui — 3D Creator",
+  "description": "3D Creator and interactive web portfolio for Mohamed Aziz Maghraoui.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,67 @@
+{
+  "entities": {
+    "ContactInquiry": {
+      "title": "ContactInquiry",
+      "description": "Portfolio contact inquiry submitted through the Contact Me modal and persisted in Firestore.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Sender full name",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Sender email address",
+          "minLength": 5,
+          "maxLength": 120,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "service": {
+          "type": "string",
+          "description": "Requested service or project category",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "message": {
+          "type": "string",
+          "description": "Project summary or message details",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "description": "Inquiry triage status",
+          "enum": ["new", "reviewed", "archived"]
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Optional authenticated Firebase UID of sender when signed in with Google",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the inquiry was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the inquiry was last updated"
+        }
+      },
+      "required": ["name", "email", "service", "message", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/inquiries/{inquiryId}": {
+      "schema": {
+        "$ref": "#/entities/ContactInquiry"
+      },
+      "description": "Contact inquiries submitted by portfolio visitors; write-once drop-box for visitors, full triage read/update/delete for verified portfolio admin."
+    }
+  }
+}
